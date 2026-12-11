@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Agenda de Pacientes</title>
+<style>
+body{font-family:Arial,sans-serif;background:#0f172a;color:#fff;margin:0;padding:15px}
+h1{text-align:center;color:#38bdf8}
+.card{background:#1e293b;border-radius:12px;padding:15px;margin-bottom:15px}
+label{display:block;margin:8px 0 4px;font-size:14px}
+input,select,textarea{width:100%;padding:10px;border-radius:8px;border:none;background:#334155;color:#fff;box-sizing:border-box}
+button{width:100%;padding:12px;background:#0284c7;color:#fff;border:none;border-radius:8px;font-size:16px;margin-top:10px;cursor:pointer}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{border-bottom:1px solid #334155;padding:8px;text-align:left}
+.badge{padding:3px 8px;border-radius:20px;font-size:12px}
+.pendente{background:#854d0e}.confirmado{background:#166534}.cancelado{background:#991b1b}.realizado{background:#1d4ed8}
+.row{display:flex;gap:10px}.row button{flex:1}
+</style>
+</head>
+<body>
+<h1>📅 Agenda de Pacientes</h1>
+
+<div class="card">
+<h3>👤 Novo Cliente</h3>
+<label>Nome completo</label><input id="c_nome">
+<label>Telefone / WhatsApp</label><input id="c_tel" placeholder="(11) 99999-9999">
+<label>Endereço</label><input id="c_end">
+<button onclick="salvarCliente()">Salvar Cliente</button>
+<div id="listaClientes" style="margin-top:10px"></div>
+</div>
+
+<div class="card">
+<h3>📝 Novo Agendamento</h3>
+<label>Cliente</label><select id="a_cliente"></select>
+<label>Data</label><input type="date" id="a_data">
+<label>Horário</label><input type="time" id="a_hora">
+<label>Valor da consulta (R$)</label><input type="number" id="a_valor" step="0.01">
+<label>Status</label>
+<select id="a_status"><option>Pendente</option><option>Confirmado</option><option>Realizado</option><option>Cancelado</option></select>
+<label>Observação</label><textarea id="a_obs"></textarea>
+<button onclick="salvarAgendamento()">Agendar</button>
+</div>
+
+<div class="card">
+<h3>📊 Painel de Atendimentos</h3>
+<label>Filtrar por data</label><input type="date" id="filtroData" onchange="render()">
+<div id="resumo"></div>
+<table>
+<thead><tr><th>Data/Hora</th><th>Cliente</th><th>Telefone</th><th>Valor</th><th>Status</th><th></th></tr></thead>
+<tbody id="tabela"></tbody>
+</table>
+<div class="row">
+<button onclick="exportarCSV()" style="background:#166534">Exportar CSV</button>
+<button onclick="exportarBackup()" style="background:#7c3aed">Backup JSON</button>
+</div>
+</div>
+
+<script>
+let clientes = JSON.parse(localStorage.getItem('clientes') || '[]');
+let agendamentos = JSON.parse(localStorage.getItem('agendamentos') || '[]');
+
+function salvarCliente(){
+  let c={id:Date.now(), nome:document.getElementById('c_nome').value, tel:document.getElementById('c_tel').value, end:document.getElementById('c_end').value};
+  if(!c.nome) return alert('Preencha o nome');
+  clientes.push(c); localStorage.setItem('clientes',JSON.stringify(clientes));
+  document.getElementById('c_nome').value=''; document.getElementById('c_tel').value=''; document.getElementById('c_end').value='';
+  render(); alert('Cliente salvo!');
+}
+function salvarAgendamento(){
+  let a={id:Date.now(), clienteId:+document.getElementById('a_cliente').value, data:document.getElementById('a_data').value, hora:document.getElementById('a_hora').value, valor:+document.getElementById('a_valor').value, status:document.getElementById('a_status').value, obs:document.getElementById('a_obs').value};
+  if(!a.clienteId || !a.data || !a.hora) return alert('Preencha cliente, data e hora');
+  agendamentos.push(a); localStorage.setItem('agendamentos',JSON.stringify(agendamentos));
+  render(); alert('Agendado!');
+}
+function clientePorId(id){ return clientes.find(c=>c.id===id) || {nome:'Desconhecido', tel:''}; }
+function statusBadge(s){ let c=s.toLowerCase(); return `<span class="badge ${c}">${s}</span>`; }
+
+function render(){
+  let sel=document.getElementById('a_cliente');
+  sel.innerHTML = clientes.map(c=>`<option value="${c.id}">${c.nome} - ${c.tel}</option>`).join('');
+  document.getElementById('listaClientes').innerHTML = clientes.map(c=>`<div style="padding:6px;border-bottom:1px solid #334155">${c.nome} | ${c.tel} | ${c.end}</div>`).join('');
+
+  let filtro=document.getElementById('filtroData').value;
+  let lista = filtro ? agendamentos.filter(a=>a.data===filtro) : agendamentos;
+  lista = lista.sort((a,b)=> (a.data+a.hora).localeCompare(b.data+b.hora));
+
+  let total = lista.filter(a=>a.status!=='Cancelado').reduce((s,a)=>s+a.valor,0);
+  let qtd = lista.length;
+  document.getElementById('resumo').innerHTML = `<p><b>Atendimentos:</b> ${qtd} | <b>Total previsto:</b> R$ ${total.toFixed(2)}</p>`;
+
+  let tb=document.getElementById('tabela'); tb.innerHTML='';
+  lista.forEach(a=>{
+    let c=clientePorId(a.clienteId);
+    tb.innerHTML+=`<tr><td>${a.data} ${a.hora}</td><td>${c.nome}<br><small>${a.obs}</small></td><td>${c.tel}</td><td>R$ ${a.valor.toFixed(2)}</td><td>${statusBadge(a.status)}</td><td><button style="padding:5px;background:#991b1b;width:auto" onclick="excluir(${a.id})">X</button></td></tr>`;
+  });
+}
+function excluir(id){ if(confirm('Excluir?')){ agendamentos=agendamentos.filter(a=>a.id!==id); localStorage.setItem('agendamentos',JSON.stringify(agendamentos)); render(); } }
+function exportarCSV(){
+  let csv='Data;Hora;Cliente;Telefone;Valor;Status;Obs\n';
+  agendamentos.forEach(a=>{let c=clientePorId(a.clienteId); csv+=`${a.data};${a.hora};${c.nome};${c.tel};${a.valor};${a.status};${a.obs}\n`;});
+  let link=document.createElement('a'); link.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'})); link.download='agenda.csv'; link.click();
+}
+function exportarBackup(){
+  let dados={clientes, agendamentos};
+  let link=document.createElement('a'); link.href=URL.createObjectURL(new Blob([JSON.stringify(dados)],{type:'application/json'})); link.download='backup-agenda.json'; link.click();
+}
+render();
+</script>
+</body>
+</html>
